@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Login - Attendance System</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="/static/styles.css" rel="stylesheet" />
+</head>
+<body class="bg-gray-100 flex items-center justify-center min-h-screen p-4">
+  <div class="bg-white p-8 rounded-lg shadow-lg w-full max-w-md">
+    <div class="text-center mb-6">
+      <img src="/static/images/logo.png" alt="Company Logo" class="mx-auto h-16" />
+      <h1 class="text-2xl font-bold mt-2">Attendance System</h1>
+      <p class="text-sm text-gray-500 mt-1">Sign in with face recognition or username + PIN/password</p>
+    </div>
+
+    <!-- Face Recognition -->
+    <div id="face-area" class="mb-4">
+      <button id="start-face" class="w-full bg-blue-500 hover:bg-blue-600 text-white py-2 rounded-lg mb-2">Open Camera</button>
+      <video id="video" autoplay playsinline class="mt-2 w-full rounded hidden border"></video>
+      <div class="flex gap-2 mt-2">
+        <button id="capture-btn" class="flex-1 bg-green-500 hover:bg-green-600 text-white py-2 rounded-lg hidden">Capture & Login</button>
+        <button id="upload-btn" class="flex-1 bg-yellow-500 hover:bg-yellow-600 text-white py-2 rounded-lg">Upload Image</button>
+      </div>
+      <input id="upload-input" type="file" accept="image/*" class="hidden" />
+      <p id="face-msg" class="text-sm text-red-500 mt-2 hidden"></p>
+    </div>
+
+    <!-- Manual Login -->
+    <div id="manual-area" class="hidden">
+      <form id="login-form" class="space-y-4">
+        <div>
+          <label for="username" class="block text-sm font-medium">Username or Employee ID</label>
+          <input id="username" name="username" type="text" required class="mt-1 block w-full border-gray-300 rounded-md p-2" />
+        </div>
+
+        <div>
+          <label for="password" class="block text-sm font-medium">Password (for admins)</label>
+          <input id="password" name="password" type="password" placeholder="If you are an admin, enter password" class="mt-1 block w-full border-gray-300 rounded-md p-2" />
+        </div>
+
+        <div>
+          <label for="pin" class="block text-sm font-medium">PIN (for employees)</label>
+          <input id="pin" name="pin" type="password" placeholder="Enter PIN if you don't have a password" class="mt-1 block w-full border-gray-300 rounded-md p-2" />
+        </div>
+
+        <div class="flex gap-2">
+          <button id="submit-btn" type="submit" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white py-2 rounded-lg">Sign In</button>
+          <button id="use-face-btn" type="button" class="flex-1 bg-gray-200 hover:bg-gray-300 text-gray-800 py-2 rounded-lg">Use Camera</button>
+        </div>
+
+        <p id="form-msg" class="text-sm text-red-500 hidden"></p>
+      </form>
+    </div>
+
+    <div class="mt-4 text-center">
+      <a href="/help" class="text-blue-500 hover:underline">Need help?</a>
+    </div>
+  </div>
+
+<script>
+(async () => {
+  const startBtn = document.getElementById('start-face');
+  const video = document.getElementById('video');
+  const captureBtn = document.getElementById('capture-btn');
+  const uploadBtn = document.getElementById('upload-btn');
+  const uploadInput = document.getElementById('upload-input');
+  const faceMsg = document.getElementById('face-msg');
+
+  const manualArea = document.getElementById('manual-area');
+  const faceArea = document.getElementById('face-area');
+  const loginForm = document.getElementById('login-form');
+  const formMsg = document.getElementById('form-msg');
+  const useFaceBtn = document.getElementById('use-face-btn');
+  const submitBtn = document.getElementById('submit-btn');
+
+  let stream = null;
+
+  function showManual() {
+    faceArea.classList.add('hidden');
+    manualArea.classList.remove('hidden');
+    stopStream();
+  }
+  function showFace() {
+    faceArea.classList.remove('hidden');
+    manualArea.classList.add('hidden');
+  }
+  function stopStream() {
+    if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+    video.classList.add('hidden'); captureBtn.classList.add('hidden'); startBtn.classList.remove('hidden');
+  }
+
+  startBtn.addEventListener('click', async () => {
+    faceMsg.classList.add('hidden'); faceMsg.textContent = '';
+    startBtn.classList.add('hidden');
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      video.srcObject = stream;
+      video.classList.remove('hidden');
+      captureBtn.classList.remove('hidden');
+    } catch (err) {
+      faceMsg.classList.remove('hidden');
+      faceMsg.textContent = 'Camera unavailable — use PIN/password to sign in.';
+      showManual();
+    }
+  });
+
+  captureBtn.addEventListener('click', async () => {
+    captureBtn.disabled = true;
+    faceMsg.classList.add('hidden'); faceMsg.textContent = '';
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth || 640;
+      canvas.height = video.videoHeight || 480;
+      canvas.getContext('2d').drawImage(video, 0, 0);
+      const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+      await sendFaceBlob(blob);
+    } catch (e) {
+      faceMsg.classList.remove('hidden');
+      faceMsg.textContent = 'Face login failed — try upload or PIN login.';
+      showManual();
+    } finally {
+      captureBtn.disabled = false;
+    }
+  });
+
+  uploadBtn.addEventListener('click', () => uploadInput.click());
+  uploadInput.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    faceMsg.classList.add('hidden'); faceMsg.textContent = '';
+    try { await sendFaceBlob(file); }
+    catch (err) {
+      faceMsg.classList.remove('hidden');
+      faceMsg.textContent = 'Image rejected or server error — use PIN instead.';
+      showManual();
+    }
+  });
+
+  async function sendFaceBlob(blob) {
+    const form = new FormData();
+    form.append('image', blob, 'capture.png');
+    const res = await fetch('/login/face', { method: 'POST', body: form });
+    console.log('Raw response:', res);
+    if (!res.ok) throw new Error('Face login failed');
+    const data = await res.json();
+    console.log('Raw data:', data);
+    // Backend returns access_token + role + user id (employee_id or admin_id)
+
+
+      sessionStorage.setItem('role', data.role || 'employee');
+      if (data.employee_id) sessionStorage.setItem('user_id', data.employee_id);
+      if (data.admin_id) sessionStorage.setItem('user_id', data.admin_id);
+      redirectByRole(data.role || 'employee');
+
+  }
+
+  loginForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    formMsg.classList.add('hidden'); formMsg.textContent = '';
+    submitBtn.disabled = true;
+    const username = document.getElementById('username').value.trim();
+    const password = document.getElementById('password').value;
+    const pin = document.getElementById('pin').value;
+    if (!username) { formMsg.classList.remove('hidden'); formMsg.textContent = 'Enter username'; submitBtn.disabled = false; return; }
+    const payload = { username };
+    if (password) payload.password = password; else payload.pin = pin;
+    try {
+      const res = await fetch('/auth/login', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+      const data = await res.json();
+      if (!res.ok) { formMsg.classList.remove('hidden'); formMsg.textContent = data.error || 'Login failed'; submitBtn.disabled = false; return; }
+      if (data.access_token) {
+        sessionStorage.setItem('token', data.access_token);
+        sessionStorage.setItem('role', data.role || (data.employee_id ? 'employee' : 'admin'));
+        let uid = data.employee_id;
+        if (uid === undefined || uid === null) uid = data.admin_id;
+        if (uid) sessionStorage.setItem('user_id', uid);
+        redirectByRole(data.role || (data.employee_id ? 'employee' : 'admin'));
+      } else {
+        formMsg.classList.remove('hidden'); formMsg.textContent = 'No token received from server';
+      }
+    } catch (err) {
+      formMsg.classList.remove('hidden'); formMsg.textContent = 'Server error or network issue';
+    } finally { submitBtn.disabled = false; }
+  });
+
+  useFaceBtn.addEventListener('click', () => showFace());
+
+  function redirectByRole(role) {
+    console.log('role:', role);
+    if (role === 'superadmin' || role === 'manager' || role === 'support') {
+      window.location.href = '/dashboard/admin';
+      console.log('role:', role);
+    } else if (role === 'employee') {
+       console.log('role:', role);
+      const uid = sessionStorage.getItem('user_id');
+      window.location.href = uid ? `/dashboard/employee?employee_id=${uid}` : '/dashboard/employee';
+    }
+    //else window.location.href = '/';
+  }
+
+  showFace();
+  const existingToken = sessionStorage.getItem('token');
+  const existingRole = sessionStorage.getItem('role');
+  if (existingToken && existingRole) redirectByRole(existingRole);
+})();
+</script>
+</body>
+</html>

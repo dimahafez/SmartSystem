@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Admin Dashboard - Attendance System</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="/static/styles.css" rel="stylesheet" />
+</head>
+<body class="bg-gray-100">
+  <header class="bg-white shadow p-4 flex justify-between items-center">
+    <div class="flex items-center space-x-4">
+      <input id="search-input" type="text" placeholder="Search employees..." class="border rounded px-2 py-1" />
+      <button id="search-btn" class="px-2 py-1 bg-gray-200 rounded hover:bg-gray-300">Search</button>
+    </div>
+    <nav class="flex items-center space-x-4">
+      <button id="notif-btn" class="px-2 py-1 bg-gray-200 rounded hover:bg-gray-300">🔔</button>
+      <div class="relative">
+        <button id="profile-btn" class="px-3 py-1 bg-gray-200 rounded">Admin</button>
+        <div id="profile-menu" class="absolute right-0 mt-2 w-48 bg-white border rounded shadow hidden">
+          <a id="admin-profile" href="#" class="block px-4 py-2 hover:bg-gray-100">Profile</a>
+          <a id="admin-settings" href="#" class="block px-4 py-2 hover:bg-gray-100">Settings</a>
+          <a id="admin-logout" href="#" class="block px-4 py-2 hover:bg-gray-100">Logout</a>
+        </div>
+      </div>
+    </nav>
+  </header>
+
+  <div class="flex min-h-screen">
+    <aside class="w-1/5 bg-white p-4 space-y-2">
+      <a href="/dashboard/admin" class="block py-2 px-4 rounded bg-gray-100">Dashboard</a>
+      <a href="/admin/employees" class="block py-2 px-4 rounded hover:bg-gray-100">Manage Employees</a>
+      <a href="/report" class="block py-2 px-4 rounded hover:bg-gray-100">Attendance Reports</a>
+      <a href="/admin/departments" class="block py-2 px-4 rounded hover:bg-gray-100">Departments</a>
+      <a id="admin-logout-2" href="#" class="block py-2 px-4 rounded hover:bg-gray-100">Logout</a>
+    </aside>
+
+    <main class="flex-1 p-6">
+      <div class="grid grid-cols-3 gap-4 mb-6">
+        <div class="bg-white p-4 rounded shadow">
+          <div class="text-sm text-gray-500">Total Employees</div>
+          <div id="total-employees" class="text-2xl font-bold">0</div>
+        </div>
+        <div class="bg-white p-4 rounded shadow">
+          <div class="text-sm text-gray-500">Today's Attendance %</div>
+          <div id="attendance-pct" class="text-2xl font-bold">0%</div>
+        </div>
+        <div class="bg-white p-4 rounded shadow">
+          <div class="text-sm text-gray-500">Pending Approvals</div>
+          <div id="pending-approvals" class="text-2xl font-bold">0</div>
+        </div>
+      </div>
+
+      <div class="bg-white p-4 rounded shadow">
+        <h3 class="text-lg font-semibold mb-2">Live Alerts</h3>
+        <ul id="alerts-list" class="list-disc pl-6"></ul>
+      </div>
+    </main>
+  </div>
+
+<script>
+(async () => {
+  const token = sessionStorage.getItem('token');
+  const role = sessionStorage.getItem('role');
+  if (!token || !role || !['superadmin','manager','support'].includes(role)) {
+    sessionStorage.clear(); return window.location.href = '/login';
+  }
+
+  function authFetch(url, opts={}) {
+    opts.headers = opts.headers || {};
+    opts.headers['Authorization'] = 'Bearer ' + token;
+    return fetch(url, opts);
+  }
+
+  // Fetch basic stats (we'll use existing endpoints)
+  try {
+    const totalRes = await authFetch('/admin/departments'); // quick call just to check auth
+  } catch (e) {
+    sessionStorage.clear(); return window.location.href = '/login';
+  }
+
+  // Fetch counts by calling small API-like endpoints we have server-side
+  // We'll reuse existing templated endpoints: page_admin route exists and returns HTML,
+  // but we can use attendance-report endpoint to collect today's attendance.
+  try {
+    const employeesRes = await authFetch('/admin/employees');
+    if (employeesRes.ok) {
+      const data = await employeesRes.json();
+      document.getElementById('total-employees').innerText = data.total || data.length || 0;
+    }
+  } catch (e) {}
+
+  // attendance percent & pending: call attendance-report for today
+  const today = new Date().toISOString().slice(0,10);
+  try {
+    const rep = await authFetch(`/admin/attendance-report?start=${today}&end=${today}`);
+    if (rep.ok) {
+      const rows = await rep.json();
+      const present = rows.filter(r => r.status === 'present').length;
+      const total = rows.length || 0;
+      const pct = total ? Math.round(present/total*1000)/10 : 0;
+      document.getElementById('attendance-pct').innerText = pct + '%';
+      const late = rows.filter(r => r.status === 'late').length;
+      document.getElementById('pending-approvals').innerText = late;
+    }
+  } catch (e) {}
+
+  // Alerts
+  try {
+    const a = await authFetch('/admin/alerts');
+    if (a.ok) {
+      const alerts = await a.json();
+      const ul = document.getElementById('alerts-list');
+      ul.innerHTML = '';
+      alerts.forEach(al => {
+        const li = document.createElement('li');
+        li.innerText = `${al.type} ${al.employee_id ? ' - ' + al.employee_id : ''} @ ${al.time}`;
+        ul.appendChild(li);
+      });
+    }
+  } catch (e) {}
+
+  // Logout
+  document.getElementById('admin-logout').addEventListener('click', () => { sessionStorage.clear(); window.location.href = '/login'; });
+  document.getElementById('admin-logout-2').addEventListener('click', () => { sessionStorage.clear(); window.location.href = '/login'; });
+
+  document.getElementById('profile-btn').addEventListener('click', () => {
+    document.getElementById('profile-menu').classList.toggle('hidden');
+  });
+
+})();
+</script>
+</body>
+</html>

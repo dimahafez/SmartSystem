@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Attendance Report - Attendance System</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="/static/styles.css" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-gray-100 p-6">
+  <div class="bg-white p-6 rounded shadow-lg max-w-6xl mx-auto">
+    <h1 class="text-xl font-bold mb-4">Attendance Report</h1>
+
+    <div class="grid grid-cols-4 gap-4 mb-6">
+      <div>
+        <label class="block text-sm">From</label>
+        <input type="date" id="start" class="border rounded w-full" />
+      </div>
+      <div>
+        <label class="block text-sm">To</label>
+        <input type="date" id="end" class="border rounded w-full" />
+      </div>
+      <div>
+        <label class="block text-sm">Department</label>
+        <select id="department" class="border rounded w-full"><option value="">All</option></select>
+      </div>
+      <div>
+        <label class="block text-sm">Status</label>
+        <select id="status" class="border rounded w-full">
+          <option value="all">All</option>
+          <option value="present">Present</option>
+          <option value="absent">Absent</option>
+          <option value="late">Late</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="flex items-center space-x-4 mb-6">
+      <button id="filter-btn" class="bg-blue-500 hover:bg-blue-600 text-white py-2 px-4 rounded">Apply Filters</button>
+      <button id="csv-btn" class="bg-green-500 hover:bg-green-600 text-white py-2 px-4 rounded">Download CSV</button>
+      <button id="pdf-btn" class="bg-red-500 hover:bg-red-600 text-white py-2 px-4 rounded">Download PDF</button>
+      <button id="email-btn" class="bg-indigo-500 hover:bg-indigo-600 text-white py-2 px-4 rounded">Send via Email</button>
+    </div>
+
+    <canvas id="chartCanvas" class="mb-6"></canvas>
+
+    <div id="report-table" class="overflow-auto max-h-96">
+      <table class="min-w-full bg-white rounded shadow">
+        <thead>
+          <tr>
+            <th class="px-4 py-2">Employee</th>
+            <th class="px-4 py-2">Date</th>
+            <th class="px-4 py-2">Check-In</th>
+            <th class="px-4 py-2">Check-Out</th>
+            <th class="px-4 py-2">Status</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+<script>
+(async () => {
+  const token = sessionStorage.getItem('token');
+  const role = sessionStorage.getItem('role');
+  if (!token || !role || !['superadmin','manager','support'].includes(role)) {
+    sessionStorage.clear(); return window.location.href = '/login';
+  }
+
+  function authFetch(url, opts={}) {
+    opts.headers = opts.headers || {};
+    opts.headers['Authorization'] = 'Bearer ' + token;
+    return fetch(url, opts);
+  }
+
+  async function fetchDepartments() {
+    const res = await authFetch('/admin/departments');
+    if (!res.ok) return;
+    const data = await res.json();
+    const sel = document.getElementById('department');
+    data.forEach(d => sel.add(new Option(d.name, d.department_id)));
+  }
+
+  async function loadReport(format) {
+    const params = new URLSearchParams();
+    if (start.value) params.append('start', start.value);
+    if (end.value) params.append('end', end.value);
+    if (department.value) params.append('department_id', department.value);
+    if (status.value !== 'all') params.append('status', status.value);
+    if (format) params.append('format', format);
+    const url = `/admin/attendance-report?${params.toString()}`;
+    if (format === 'csv' || format === 'pdf') { window.location = url; return; }
+    const res = await authFetch(url);
+    if (!res.ok) return alert('Failed to load report');
+    const records = await res.json();
+    const tbody = document.querySelector('tbody'); tbody.innerHTML = '';
+    const counts = {present:0, absent:0, late:0};
+    records.forEach(r => {
+      const tr = tbody.insertRow();
+      tr.insertCell().innerText = r.employee;
+      tr.insertCell().innerText = r.date;
+      tr.insertCell().innerText = r.check_in;
+      tr.insertCell().innerText = r.check_out;
+      tr.insertCell().innerText = r.status;
+      counts[r.status] = (counts[r.status] || 0) + 1;
+    });
+    drawChart(counts);
+  }
+
+  function drawChart(counts) {
+    const ctx = document.getElementById('chartCanvas').getContext('2d');
+    if (window._chart) window._chart.destroy();
+    window._chart = new Chart(ctx, { type: 'bar', data: { labels: ['Present','Absent','Late'], datasets: [{ label:'Count', data:[counts.present||0,counts.absent||0,counts.late||0] }] } });
+  }
+
+  document.getElementById('filter-btn').onclick = () => loadReport();
+  document.getElementById('csv-btn').onclick = () => loadReport('csv');
+  document.getElementById('pdf-btn').onclick = () => loadReport('pdf');
+  document.getElementById('email-btn').onclick = async () => { alert('Send via Email not implemented'); };
+
+  await fetchDepartments();
+  loadReport();
+})();
+</script>
+</body>
+</html>
