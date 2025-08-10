@@ -1,0 +1,1 @@
+{'code': 200, 'body': {'absence_count': 0, 'hours_today': 0, 'late_count': 0}}

@@ -1,0 +1,1 @@
+{'code': 200, 'body': [{'time': '2025-07-09T20:01:37.851866', 'type': 'unrecognized_face'}, {'employee_id': 2, 'time': '2025-07-09T20:01:37.851866', 'type': 'late_checkin'}]}
