@@ -1,5 +1,5 @@
 import os
-# Workaround for OpenMP conflicts
+
 os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 from datetime import datetime, date, timedelta, time as dt_time, timezone
 from flask import (
@@ -12,7 +12,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from datetime import datetime, date, timedelta
 import enum, io, csv, json, base64, pickle
 from flask import make_response
-# Face Recognition dependencies (left as-is per request)
+
 import torch
 import numpy as np
 from PIL import Image
@@ -20,11 +20,11 @@ from torchvision import transforms
 import faiss
 from facenet_pytorch import InceptionResnetV1
 
-# PDF generation
+
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas as pdf_canvas
 
-# JWT
+
 from flask_jwt_extended import (
     JWTManager, create_access_token, decode_token,
     jwt_required, get_jwt, get_jwt_identity, set_access_cookies
@@ -40,9 +40,9 @@ app.config['JWT_SECRET_KEY'] = os.getenv('JWT_SECRET_KEY', 'super_jwt_secret')
 app.config['JWT_ACCESS_TOKEN_EXPIRES'] = timedelta(hours=8)
 
 app.config['JWT_TOKEN_LOCATION'] = ['cookies']
-app.config['JWT_COOKIE_SECURE'] = False  # خليه True في الإنتاج مع HTTPS
+app.config['JWT_COOKIE_SECURE'] = False
 app.config['JWT_ACCESS_COOKIE_NAME'] = 'access_token_cookie'
-app.config['JWT_COOKIE_CSRF_PROTECT'] = False  # ممكن تخليه True لو هتتعامل مع CSRF
+app.config['JWT_COOKIE_CSRF_PROTECT'] = False
 jwt = JWTManager(app)
 
 
@@ -187,7 +187,7 @@ def get_current_admin():
         try:
             decoded = decode_token(token)
             role = decoded.get('role')
-            # only admins have roles in RoleEnum; ensure type
+
             if role in [r.value for r in RoleEnum]:
                 admin_id = decoded.get('sub') or decoded.get('identity')
                 if not admin_id:
@@ -236,17 +236,17 @@ def login_page():
 def home_page():
     return render_template('login.html')
 
-# Unified login for admins and employees
+
 @app.route('/auth/login', methods=['POST'])
 def auth_login():
     data = request.get_json(force=True) or {}
     username = data.get('username')
-    password = data.get('password')  # for admins
-    pin = data.get('pin')            # for employees
+    password = data.get('password')
+    pin = data.get('pin')
     if not username:
         return jsonify(error='Missing username'), 400
 
-    # Try admin first
+
     admin = Admin.query.filter_by(username=username).first()
     if admin and admin.is_active:
         if not password or not check_password_hash(admin.password_hash, password):
@@ -262,8 +262,9 @@ def auth_login():
         return resp
 
 
-    # Try employee by username
+    print(username)
     emp = Employee.query.filter_by(username=username).first()
+    print(f"emp : {emp}")
     if emp and emp.is_active:
         if not pin or not check_password_hash(emp.pin_hash, str(pin)):
             return jsonify(error='Invalid credentials'), 401
@@ -271,7 +272,7 @@ def auth_login():
         access_token = create_access_token(identity=str(emp.employee_id), additional_claims={'role': role})
         resp = make_response(jsonify({
             'message': 'Login successful',
-            'role': 'admin',
+            'role': 'employee',
             'employee_id': emp.employee_id
         }))
         set_access_cookies(resp, access_token)
@@ -279,8 +280,7 @@ def auth_login():
     print("no emp!")
     return jsonify(error='Invalid credentials'), 401
 
-# ----- API Endpoints (protected) -----
-# 1. Admin Creation (superadmin only)
+
 @app.route('/admin/admins', methods=['POST'])
 @role_required('superadmin')
 def create_admin():
@@ -298,7 +298,7 @@ def create_admin():
     db.session.commit()
     return jsonify(message='Admin created', admin_id=adm.admin_id)
 
-# 2. Employees Management (admin/manager/support)
+
 @app.route('/admin/employees', methods=['GET','POST'])
 @role_required('superadmin','manager','support')
 def manage_employees():
@@ -324,7 +324,7 @@ def manage_employees():
         if files:
             add_face_embeddings(emp.employee_id, files)
         return jsonify(message='Employee added', employee_id=emp.employee_id)
-    # GET
+
     page = request.args.get('page', 1, type=int)
     per_page = request.args.get('per_page', 20, type=int)
     q = Employee.query
@@ -346,7 +346,7 @@ def manage_employees():
         } for e in pag.items], total=pag.total, pages=pag.pages
     )
 
-# 3. Departments Management
+
 @app.route('/admin/departments', methods=['GET','POST'])
 @role_required('superadmin','manager','support')
 def manage_departments():
@@ -362,7 +362,7 @@ def manage_departments():
         return jsonify(message='Department added', department_id=d.department_id)
     return jsonify([{'department_id': d.department_id, 'name': d.name} for d in Department.query.all()])
 
-# 4. Attendance Report
+
 @app.route('/admin/attendance-report', methods=['GET'])
 @role_required('superadmin','manager','support')
 def attendance_report():
@@ -400,17 +400,16 @@ def attendance_report():
         'status': r.status
     } for r in recs])
 
-# 5. Alerts
+
 @app.route('/admin/alerts', methods=['GET'])
 @role_required('superadmin','manager','support')
 def admin_alerts():
-    # TODO: convert mocked alerts to real-time alerts based on DB
+
     return jsonify([
         {'type':'unrecognized_face','time':datetime.utcnow().isoformat()},
         {'type':'late_checkin','employee_id':2,'time':datetime.utcnow().isoformat()}
     ])
 
-# 6. Authenticated User Endpoints (employee access permitted via JWT)
 @app.route('/login/pin', methods=['POST'])
 def login_pin():
     data = request.get_json(force=True) or {}
@@ -422,14 +421,15 @@ def login_pin():
     co = request.args.get('checkout','').lower() == 'true'
     rec = record_attendance(emp.employee_id, check_in=not co)
     key = 'check_out_time' if co else 'check_in_time'
-    # return also a short-lived JWT for the employee to use in subsequent requests
+
     access_token = create_access_token(identity=str(emp.employee_id), additional_claims={'role': 'employee'})
     resp = make_response(jsonify({
         'message': 'Login successful',
-        'role': 'admin',
+        'role': 'employee',
         'employee_id': emp.employee_id
     }))
-    set_access_cookies(resp, access_token)  # تخزينه في الكوكي
+
+    set_access_cookies(resp, access_token)
     return resp
 
 
@@ -448,7 +448,7 @@ def login_face():
     print(f"emp_id {emp_id}")
     if dist>0.8: return jsonify(error='No match'),404
     print(f"emp_id2 {emp_id}")
-    emp_id=0
+
     print(f"emp_id3 {emp_id}")
     emp = Employee.query.get(emp_id)
     print(f"emp {emp}")
@@ -462,12 +462,99 @@ def login_face():
         'role': 'employee',
         'employee_id': emp_id
     }))
-    set_access_cookies(resp, access_token)  # تخزينه في الكوكي
+    set_access_cookies(resp, access_token)
     return resp
 
+@app.route('/employee/<int:emp_id>/add_face', methods=['POST'])
+@jwt_required()
+def add_face(emp_id):
+    file = request.files.get('image')
+    if not file:
+        return jsonify(error='No image uploaded'), 400
+
+    emp = Employee.query.get(emp_id)
+    if not emp:
+        return jsonify(error='Employee not found'), 404
+
+    img = Image.open(file.stream).convert('RGB')
+    t = transform(img).to(device).unsqueeze(0)
+    with torch.no_grad():
+        emb = model(t).squeeze().cpu().numpy().astype('float32')
+    emb /= np.linalg.norm(emb)
+
+    index.add(emb.reshape(1, -1))
+    face_ids.append(emp_id)
 
 
-# 7. Profile & Stats
+
+    return jsonify({
+        'message': 'Face image added successfully',
+        'employee_id': emp_id
+    }), 201
+
+
+@app.route("/auth/change-password", methods=["POST"])
+@jwt_required()
+def change_password():
+    user_id = get_jwt_identity()
+    data = request.get_json()
+    print(f"data{data}")
+    current_password = data.get("old_password")
+    new_password = data.get("new_password")
+    print(f"current_password {current_password}")
+    print(f"new_password {new_password}")
+
+    if not current_password or not new_password :
+        return jsonify({"error": "All fields are required"}), 400
+
+
+    user = Employee.query.get(user_id)
+    if not user:
+        return jsonify({"error": "User not found"}), 404
+
+    if not check_password_hash(user.pin_hash, current_password):
+        return jsonify({"error": "Current password is incorrect"}), 400
+
+    user.password = generate_password_hash(new_password)
+    db.session.commit()
+
+    return jsonify({"message": "Password changed successfully"}), 200
+
+@app.route("/profile/update", methods=["POST"])
+@jwt_required()
+def update_profile():
+    user_id = get_jwt_identity()
+    data = request.get_json()
+
+    full_name = data.get("full_name")
+    email = data.get("email")
+
+    if not full_name or not email:
+        return jsonify({"error": "Full name and email are required"}), 400
+
+    user = Employee.query.get(user_id)
+    if not user:
+        return jsonify({"error": "User not found"}), 404
+
+
+    existing_user = Employee.query.filter(Employee.email == email, Employee.employee_id != user_id).first()
+    if existing_user:
+        return jsonify({"error": "Email is already in use"}), 400
+
+
+    user.full_name = full_name
+    user.email = email
+    db.session.commit()
+
+    return jsonify({
+        "message": "Profile updated successfully",
+        "user": {
+            "id": user.employee_id,
+            "full_name": user.full_name,
+            "email": user.email
+        }
+    }), 200
+
 @app.route('/me', methods=['GET'])
 @jwt_required()
 def get_profile():
@@ -484,10 +571,11 @@ def get_profile():
         return jsonify(admin_id=admin.admin_id, username=admin.username, role=admin.role.value)
     return jsonify(error='Invalid token'),401
 
+from datetime import datetime, timedelta, date, time
+
 def employee_stats(emp_id):
     today = date.today()
 
-    # 1- ساعات العمل اليوم
     record_today = (
         db.session.query(AttendanceRecord)
         .filter(AttendanceRecord.employee_id == emp_id)
@@ -495,15 +583,38 @@ def employee_stats(emp_id):
         .first()
     )
 
-    hours_today = 8
-    if record_today and record_today.check_in_time and record_today.check_out_time:
-        ci = record_today.check_in_time
-        co = record_today.check_out_time
-        # لو هما datetime، نأخذ الفرق مباشرة (يتعامل مع اختلاف اليوم تلقائياً)
-        delta = co - ci
-        hours_today = round(delta.total_seconds() / 3600, 2)
+    # عدد ساعات اليوم
+    hours_today = 0
+    if record_today:
+        ci_raw = record_today.check_in_time
+        co_raw = record_today.check_out_time
 
-    # 2- عدد مرات التأخير (status = 'late')
+        # قائمة القيم غير الصالحة
+        invalid_times = [None, '', '0000-00-00 00:00:00']
+
+        if ci_raw not in invalid_times and co_raw not in invalid_times:
+            # تحويل النصوص إلى datetime
+            if isinstance(ci_raw, str):
+                try:
+                    ci = datetime.strptime(ci_raw, "%H:%M:%S")
+                except ValueError:
+                    ci = None
+            else:
+                ci = ci_raw
+
+            if isinstance(co_raw, str):
+                try:
+                    co = datetime.strptime(co_raw, "%H:%M:%S")
+                except ValueError:
+                    co = None
+            else:
+                co = co_raw
+
+            if ci and co:
+                delta = co - ci
+                hours_today = round(delta.total_seconds() / 3600, 2)
+
+    # العد للمتأخرين
     late_count = (
         db.session.query(func.count())
         .filter(AttendanceRecord.employee_id == emp_id)
@@ -511,27 +622,33 @@ def employee_stats(emp_id):
         .scalar()
     )
 
-    # 3- عدد أيام الغياب (status = 'absent')
+    # العد للغياب
     absence_count = (
         db.session.query(func.count())
         .filter(AttendanceRecord.employee_id == emp_id)
         .filter(AttendanceRecord.status == 'absent')
         .scalar()
     )
+    persent_count = (
+        db.session.query(func.count())
+        .filter(AttendanceRecord.employee_id == emp_id)
+        .filter(AttendanceRecord.status == 'persent')
+        .scalar()
+    )
 
-    # تجميع النتائج
     result = {
         "hours_today": hours_today,
         "late_count": late_count,
-        "absence_count": absence_count
+        "absence_count": absence_count,
+        "persent_count":persent_count
     }
 
-    # إرجاع كـ string JSON
     return json.dumps(result)
+
 @app.route('/dashboard/employee', methods=['GET'])
 @role_required('employee','superadmin','manager','support')
 def page_employee():
-    # identity from JWT or allow query param fallback
+
     print("inside /dashboard/employee")
     identity = get_jwt_identity()
     claims = get_jwt()
@@ -539,7 +656,7 @@ def page_employee():
     emp = Employee.query.get(emp_id)
     if not emp: return 'Employee not found', 404
     stats = json.loads(employee_stats(emp_id))
-    print(stats['hours_today'], stats['late_count'], stats['absence_count'])
+    print(stats['hours_today'], stats['late_count'], stats['absence_count'],stats['persent_count'])
     today = date.today()
     rec = AttendanceRecord.query.filter_by(employee_id=emp_id, date=today).order_by(AttendanceRecord.attendance_id.desc()).first()
     if not rec or rec.check_out_time is not None:
@@ -551,20 +668,31 @@ def page_employee():
     recent_time = ''
     if rec:
         last_ts = rec.check_out_time or rec.check_in_time
+        print(last_ts)
         recent_time = last_ts.strftime('%H:%M')
 
-    # --- NEW: load recent attendance records to display in the table ---
-    # e.g., last 14 records, order desc by date then attendance_id
+
     q = AttendanceRecord.query.filter_by(employee_id=emp_id).order_by(AttendanceRecord.date.desc(),
                                                                       AttendanceRecord.attendance_id.desc()).limit(14)
     raw_recs = q.all()
 
     attendance_records = []
     for r in raw_recs:
-        # format date and times as strings for display (avoid Jinja printing raw datetimes)
+
         date_str = r.date.isoformat() if isinstance(r.date, date) else str(r.date)
+        print(f"date_str {date_str}")
+        print(f"check_in_time {r.check_in_time}")
+        print(f"check_out_time {r.check_out_time}")
+
+        if r.check_in_time == "0000-00-00 00:00:00":
+            r.check_in_time=None
+        if r.check_out_time == "0000-00-00 00:00:00":
+            r.check_out_time=None
         ci = r.check_in_time.strftime('%Y-%m-%d %H:%M') if r.check_in_time else None
+        print(ci)
+
         co = r.check_out_time.strftime('%Y-%m-%d %H:%M') if r.check_out_time else None
+        print(co)
         attendance_records.append({
             'date': date_str,
             'check_in_time': ci,
@@ -572,7 +700,7 @@ def page_employee():
             'status': r.status
         })
     print('found attendance records:', len(attendance_records))
-    # -------------------------------------------------------------------
+
 
     rendered = render_template('employee_dashboard.html',
                                employee_id=emp.employee_id,
@@ -586,7 +714,7 @@ def page_employee():
                                late_count=stats['late_count'],
                                absence_count=stats['absence_count'],
                                recent_time=recent_time,
-                               attendance_records=attendance_records  # <-- pass to template
+                               attendance_records=attendance_records
                                )
     resp = make_response(rendered)
     resp.headers['Cache-Control'] = 'no-store,no-cache,must-revalidate,max-age=0'
@@ -618,23 +746,23 @@ def attendance_check():
     today = date.today()
     rec = AttendanceRecord.query.filter_by(employee_id=emp_id, date=today).order_by(AttendanceRecord.attendance_id.desc()).first()
 
-    # If no record or no check_in => do check in
+
     if not rec or rec.check_in_time is None:
         rec = record_attendance(emp_id, check_in=True)
         action = 'check_in'
-    # If has check_in but no check_out => do check out
+
     elif rec.check_out_time is None:
         rec = record_attendance(emp_id, check_in=False)
         action = 'check_out'
     else:
-        # already checked out today
+
         return jsonify(error='Already checked out for today', action='none'), 400
 
-    # prepare times as ISO strings (or null)
+
     ci = rec.check_in_time.isoformat() if rec.check_in_time else None
     co = rec.check_out_time.isoformat() if rec.check_out_time else None
 
-    # recompute stats to return fresh values
+
     stats = json.loads(employee_stats(emp_id))
 
     return jsonify({

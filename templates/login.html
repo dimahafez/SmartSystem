@@ -170,16 +170,11 @@
       const res = await fetch('/auth/login', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
       const data = await res.json();
       if (!res.ok) { formMsg.classList.remove('hidden'); formMsg.textContent = data.error || 'Login failed'; submitBtn.disabled = false; return; }
-      if (data.access_token) {
-        sessionStorage.setItem('token', data.access_token);
-        sessionStorage.setItem('role', data.role || (data.employee_id ? 'employee' : 'admin'));
-        let uid = data.employee_id;
-        if (uid === undefined || uid === null) uid = data.admin_id;
-        if (uid) sessionStorage.setItem('user_id', uid);
-        redirectByRole(data.role || (data.employee_id ? 'employee' : 'admin'));
-      } else {
-        formMsg.classList.remove('hidden'); formMsg.textContent = 'No token received from server';
-      }
+      console.log('Raw data:', data);
+      sessionStorage.setItem('role', data.role || 'employee');
+      if (data.employee_id) sessionStorage.setItem('user_id', data.employee_id);
+      if (data.admin_id) sessionStorage.setItem('user_id', data.admin_id);
+      redirectByRole(data.role || 'employee');
     } catch (err) {
       formMsg.classList.remove('hidden'); formMsg.textContent = 'Server error or network issue';
     } finally { submitBtn.disabled = false; }
